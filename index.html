@@ -1,0 +1,626 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no"/>
+<title>Pixel Zombie Shooter — Mobile Ready</title>
+<style>
+  :root{
+    --bg1:#0b1220; --bg2:#0f1724; --ui:#e6eef6; --muted:#94a3b8; --accent:#ffd166; --good:#34d399; --bad:#fb7185;
+  }
+  html,body{height:100%}
+  body{
+    margin:0; background:linear-gradient(180deg,var(--bg1),var(--bg2));
+    color:var(--ui); font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial;
+    display:flex; align-items:center; justify-content:center; padding:8px;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: none; /* penting untuk joystick */
+  }
+  .wrap{ width:100%; max-width:1000px; position:relative }
+  .hud{
+    display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between;
+    margin:0 0 8px 0; font-size:13px; color:var(--muted);
+  }
+  .bar{ display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  .pill{ background:#ffffff10; border:1px solid #ffffff20; padding:6px 10px; border-radius:10px; }
+  .btn{ background:transparent; border:1px solid #ffffff2a; color:var(--muted); padding:6px 10px; border-radius:10px; cursor:pointer }
+  canvas{
+    width:100%; aspect-ratio: 16/9; max-height:74vh;
+    image-rendering: pixelated; image-rendering: crisp-edges;
+    border-radius:14px; box-shadow: 0 10px 28px rgba(2,6,23,.5); background:#08111e;
+    touch-action: none;
+  }
+  .hint{ text-align:center; font-size:12px; color:var(--muted); margin-top:8px }
+
+  /* weapon bar */
+  .wepbar{ display:flex; gap:6px; margin-top:8px; flex-wrap:wrap }
+  .wep{
+    display:flex; align-items:center; gap:6px; padding:6px 8px; border-radius:10px;
+    border:1px solid #ffffff1a; background:#ffffff08; font-size:12px; color:var(--muted);
+  }
+  .wep.active{ border-color:#ffd166; color:#ffd166; background:#30220a88; }
+  .dot{ width:8px; height:8px; border-radius:2px; background:#ffd166 }
+
+  /* mobile controls overlay */
+  .controls{
+    position:absolute; inset:0; pointer-events:none;
+  }
+  .pad{
+    position:absolute; bottom:12px; width:36%; max-width:320px; aspect-ratio:1/1;
+    pointer-events:auto; touch-action:none; opacity:0.9;
+  }
+  .left{ left:12px; }
+  .right{ right:12px; }
+  .stick-base{
+    position:absolute; left:0; top:0; right:0; bottom:0;
+    border-radius:20px; background:#ffffff14; border:1px dashed #ffffff26;
+  }
+  .stick-thumb{
+    position:absolute; width:40%; aspect-ratio:1/1; left:30%; top:30%;
+    border-radius:999px; background:#ffffff33; border:2px solid #ffffff55;
+    transform: translate(0,0);
+  }
+
+  .btns{
+    position:absolute; right:16px; bottom:16px; display:flex; gap:10px; flex-wrap:wrap; width:min(50%, 420px);
+    justify-content:flex-end; pointer-events:auto;
+  }
+  .cbtn{
+    background:#ffffff12; border:1px solid #ffffff33; color:#e6eef6;
+    padding:10px 14px; border-radius:12px; font-size:14px; min-width:80px; text-align:center;
+    user-select:none;
+  }
+  .cbtn:active{ transform:scale(0.97) }
+  .tiny{ font-size:11px; color:#94a3b8 }
+
+  @media (max-width:640px){
+    .pill{ padding:5px 8px; font-size:12px }
+    .btn{ padding:5px 8px; font-size:12px }
+    .cbtn{ min-width:70px; padding:8px 12px; font-size:13px }
+  }
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hud">
+      <div class="bar">
+        <div class="pill">❤️ HP: <span id="hp">100</span></div>
+        <div class="pill">🔫 Senjata: <span id="wname">Pistol</span></div>
+        <div class="pill">📦 Ammo: <span id="ammo">0/0</span></div>
+        <div class="pill">🧟 Left: <span id="left">0</span></div>
+        <div class="pill">🏆 Level: <span id="lvl">1</span>/5</div>
+        <div class="pill">⭐ Score: <span id="score">0</span></div>
+        <div class="pill">🥇 High: <span id="hiscore">0</span></div>
+      </div>
+      <div class="bar">
+        <button id="restart" class="btn">Mulai Ulang</button>
+        <button id="pause" class="btn">Jeda</button>
+      </div>
+    </div>
+
+    <canvas id="game" width="1024" height="576"></canvas>
+
+    <div class="wepbar" id="wepbar"><!-- diisi via JS --></div>
+    <div class="hint">
+      HP: analog kiri (gerak) • analog kanan (bidik) • FIRE/MELEE/RELOAD/SWAP di tombol kanan.
+      PC: WASD • Mouse bidik • Klik/Space tembak • F melee • R reload • Q/1–5 ganti senjata • P jeda
+    </div>
+
+    <!-- Mobile overlays -->
+    <div class="controls" aria-hidden="false">
+      <div class="pad left" id="padMove">
+        <div class="stick-base"></div>
+        <div class="stick-thumb" id="thumbMove"></div>
+      </div>
+      <div class="pad right" id="padAim">
+        <div class="stick-base"></div>
+        <div class="stick-thumb" id="thumbAim"></div>
+      </div>
+      <div class="btns">
+        <div class="cbtn" id="btnFire">FIRE</div>
+        <div class="cbtn" id="btnMelee">MELEE</div>
+        <div class="cbtn" id="btnReload">RELOAD</div>
+        <div class="cbtn" id="btnSwap">SWAP</div>
+        <div class="tiny">Tip: Tahan FIRE untuk auto</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* =========================================================
+   Pixel Zombie Shooter — Mobile Ready
+   - 5 levels; zombies ↑ cepat & banyak per level
+   - Senjata: Knife(melee), Pistol, SMG, Shotgun, Rifle
+   - Damage, spread, pelor, fire-rate, reload berbeda
+   - High Score via localStorage
+   - Joystick kiri/kanan + tombol seluler
+   ========================================================= */
+const cvs = document.getElementById('game');
+const ctx = cvs.getContext('2d');
+const ui = {
+  hp: document.getElementById('hp'),
+  ammo: document.getElementById('ammo'),
+  left: document.getElementById('left'),
+  lvl: document.getElementById('lvl'),
+  score: document.getElementById('score'),
+  hiscore: document.getElementById('hiscore'),
+  wname: document.getElementById('wname'),
+  restart: document.getElementById('restart'),
+  pause: document.getElementById('pause'),
+  wepbar: document.getElementById('wepbar'),
+};
+const HS_KEY = 'px_shooter_hiscore_v2';
+
+const W = cvs.width, H = cvs.height;
+const clamp = (v,a,b)=>Math.max(a,Math.min(b,v));
+const rand = (a,b)=>a+Math.random()*(b-a);
+const dist2 = (x1,y1,x2,y2)=>{const dx=x2-x1, dy=y2-y1; return dx*dx+dy*dy};
+const TWO_PI = Math.PI*2;
+const DEG2RAD = Math.PI/180;
+
+const LEVELS = [10,14,18,24,32];
+const BASE_ZOMB_SPEED = 0.8;
+const ZOMB_LEVEL_BONUS = 0.22;
+const ZOMB_DMG = 18;
+const PLAYER_SPEED = 2.9;
+const BULLET_SPEED = 7.8;
+
+const DROP_AMMO_CHANCE = 0.6;
+const DROP_MEDKIT_CHANCE = 0.16;
+const AMMO_PACK = 10;
+const MEDKIT_HP = 25;
+
+let hiscore = parseInt(localStorage.getItem(HS_KEY)||'0',10);
+ui.hiscore.textContent = hiscore;
+
+const input = { w:0,a:0,s:0,d:0, shoot:false, mouseX: W/2, mouseY:H/2, melee:false, reload:false, swap:false };
+let aimVec = {x:1,y:0}; // dari joystick kanan / mouse
+let running = true;
+
+// Mouse/keyboard (tetap mendukung PC)
+cvs.addEventListener('mousemove', e=>{
+  const r = cvs.getBoundingClientRect();
+  const mx = (e.clientX - r.left) * (cvs.width / r.width);
+  const my = (e.clientY - r.top)  * (cvs.height/ r.height);
+  input.mouseX = mx; input.mouseY = my;
+  const dx = mx - player.x, dy = my - player.y, L=Math.hypot(dx,dy) || 1;
+  aimVec.x = dx/L; aimVec.y = dy/L;
+},{passive:true});
+cvs.addEventListener('mousedown', ()=>{ input.shoot = true; }, {passive:true});
+window.addEventListener('mouseup', ()=>{ input.shoot = false; }, {passive:true});
+window.addEventListener('keydown', e=>{
+  if(e.code==='KeyW') input.w=1;
+  if(e.code==='KeyA') input.a=1;
+  if(e.code==='KeyS') input.s=1;
+  if(e.code==='KeyD') input.d=1;
+  if(e.code==='Space'){ e.preventDefault(); input.shoot=true; }
+  if(e.code==='KeyF'){ melee(); }
+  if(e.code==='KeyR'){ doReload(); }
+  if(e.code==='KeyQ'){ nextWeapon(); }
+  if(e.code>='Digit1' && e.code<='Digit5'){ selectWeapon(parseInt(e.code.slice(-1))-1); }
+  if(e.code==='KeyP'){ togglePause(); }
+});
+window.addEventListener('keyup', e=>{
+  if(e.code==='KeyW') input.w=0;
+  if(e.code==='KeyA') input.a=0;
+  if(e.code==='KeyS') input.s=0;
+  if(e.code==='KeyD') input.d=0;
+  if(e.code==='Space'){ input.shoot=false; }
+});
+
+// Mobile: joysticks + buttons
+const padMove = document.getElementById('padMove');
+const padAim  = document.getElementById('padAim');
+const thumbMove = document.getElementById('thumbMove');
+const thumbAim  = document.getElementById('thumbAim');
+const btnFire   = document.getElementById('btnFire');
+const btnMelee  = document.getElementById('btnMelee');
+const btnReload = document.getElementById('btnReload');
+const btnSwap   = document.getElementById('btnSwap');
+
+function makeStick(padEl, thumbEl, onVector){
+  let active = false, id = -1, cx=0, cy=0, radius=0;
+  function start(e){
+    for(const t of (e.changedTouches||[e])){
+      if(active) continue;
+      if(e.target!==padEl && !padEl.contains(t.target)) continue;
+      active = true; id = t.identifier ?? 0;
+      const r = padEl.getBoundingClientRect();
+      cx = r.left + r.width/2; cy = r.top + r.height/2; radius = r.width*0.36;
+      update(t);
+    }
+  }
+  function update(touch){
+    if(!active) return;
+    const x = (touch.clientX ?? touch.pageX);
+    const y = (touch.clientY ?? touch.pageY);
+    let dx = x - cx, dy = y - cy;
+    const L = Math.hypot(dx,dy);
+    let nx=0, ny=0;
+    if(L>0){ nx = dx/Math.max(L,1); ny = dy/Math.max(L,1); }
+    const m = Math.min(L, radius);
+    thumbEl.style.transform = `translate(${nx*m}px, ${ny*m}px)`;
+    onVector(nx*(L>10?1:0), ny*(L>10?1:0)); // deadzone kecil
+  }
+  function move(e){
+    const touches = e.changedTouches || [e];
+    for(const t of touches){
+      if((t.identifier??0) === id){ update(t); }
+    }
+  }
+  function end(e){
+    const touches = e.changedTouches || [e];
+    for(const t of touches){
+      if((t.identifier??0) === id){
+        active=false; id=-1; thumbEl.style.transform='translate(0,0)'; onVector(0,0);
+      }
+    }
+  }
+  padEl.addEventListener('touchstart', start, {passive:false});
+  padEl.addEventListener('touchmove', move, {passive:false});
+  window.addEventListener('touchend', end, {passive:false});
+  window.addEventListener('touchcancel', end, {passive:false});
+}
+makeStick(padMove, thumbMove, (x,y)=>{
+  input.a = x< -0.2 ? 1:0; input.d = x>0.2 ? 1:0;
+  input.w = y< -0.2 ? 1:0; input.s = y>0.2 ? 1:0;
+});
+makeStick(padAim, thumbAim, (x,y)=>{
+  const L = Math.hypot(x,y)||1;
+  aimVec.x = x/L; aimVec.y = y/L;
+});
+
+function holdButton(el, downFn, upFn){
+  let hold=false;
+  const onDown = ()=>{ hold=true; downFn && downFn(); };
+  const onUp   = ()=>{ hold=false; upFn && upFn(); };
+  el.addEventListener('touchstart', (e)=>{ e.preventDefault(); onDown(); }, {passive:false});
+  el.addEventListener('touchend',   (e)=>{ e.preventDefault(); onUp(); },   {passive:false});
+  el.addEventListener('touchcancel',(e)=>{ e.preventDefault(); onUp(); },   {passive:false});
+  el.addEventListener('mousedown', (e)=>{ e.preventDefault(); onDown(); });
+  window.addEventListener('mouseup', onUp);
+  return ()=>hold;
+}
+const isFiring = holdButton(btnFire, ()=>{ input.shoot=true; }, ()=>{ input.shoot=false; });
+btnMelee.addEventListener('click', ()=> melee());
+btnReload.addEventListener('click', ()=> doReload());
+btnSwap.addEventListener('click', ()=> nextWeapon());
+
+// World state
+let player, bullets, zombies, drops, level, score, spawnLeft, hurtFlash, last, shootCooldown;
+
+const weapons = [
+  // name, dmg, pellets, spread(deg), mag, reserve, rof(frames), reload(frames)
+  { key:0, name:'Pistol', dmg:20, pellets:1, spread:1.5, mag:12, reserve:60, rof:8, reload:50 },
+  { key:1, name:'SMG',    dmg:12, pellets:1, spread:2.8, mag:28, reserve:168, rof:3, reload:60 },
+  { key:2, name:'Shotgun',dmg:10, pellets:6, spread:9.0, mag:6,  reserve:36,  rof:18, reload:80 },
+  { key:3, name:'Rifle',  dmg:30, pellets:1, spread:0.8, mag:20, reserve:120, rof:6, reload:70 },
+  { key:4, name:'Sniper', dmg:75, pellets:1, spread:0.4, mag:4,  reserve:20,  rof:20, reload:90 },
+];
+let curW = 0;
+let mag = weapons[curW].mag, reserve = weapons[curW].reserve, reloading = 0;
+
+function setup(hard=false){
+  level = hard ? 1 : (level||1);
+  score = hard ? 0 : (score||0);
+  curW = 0; mag = weapons[curW].mag; reserve = weapons[curW].reserve; reloading=0;
+  player = { x: W/2, y:H/2, r:11, hp:100, invul:0 };
+  bullets = [];
+  zombies = [];
+  drops = [];
+  spawnLeft = LEVELS[level-1];
+  hurtFlash = 0;
+  shootCooldown = 0;
+  updateUI();
+  renderWeaponBar();
+  spawnWave(Math.min(5, spawnLeft));
+  running = true; ui.pause.textContent='Jeda';
+  last = performance.now();
+  requestAnimationFrame(loop);
+}
+ui.restart.onclick = ()=>setup(true);
+ui.pause.onclick = ()=>togglePause();
+
+function togglePause(){
+  running = !running;
+  ui.pause.textContent = running ? 'Jeda' : 'Lanjut';
+  if(running){ last = performance.now(); requestAnimationFrame(loop); }
+}
+
+function renderWeaponBar(){
+  ui.wepbar.innerHTML = '';
+  weapons.forEach((w,i)=>{
+    const el = document.createElement('div');
+    el.className = 'wep'+(i===curW?' active':'');
+    el.innerHTML = `<span class="dot"></span>${w.name}`;
+    el.addEventListener('click', ()=> selectWeapon(i));
+    ui.wepbar.appendChild(el);
+  });
+}
+function selectWeapon(i){
+  curW = i; const w = weapons[curW];
+  mag = Math.min(mag, w.mag); // simpan sisa mag jika turun
+  reserve = Math.max(reserve, w.reserve/2|0); // kasih cadangan minimal
+  reloading = 0;
+  updateUI(); renderWeaponBar();
+}
+function nextWeapon(){
+  curW = (curW+1)%weapons.length;
+  const w = weapons[curW];
+  if(mag>w.mag) mag = w.mag;
+  updateUI(); renderWeaponBar();
+}
+
+function spawnWave(n){
+  for(let i=0;i<n;i++){
+    const edge = Math.floor(rand(0,4));
+    let x=0,y=0;
+    if(edge===0){ x=rand(0,W); y=-20; }
+    if(edge===1){ x=W+20; y=rand(0,H); }
+    if(edge===2){ x=rand(0,W); y=H+20; }
+    if(edge===3){ x=-20; y=rand(0,H); }
+    const speed = BASE_ZOMB_SPEED + ZOMB_LEVEL_BONUS*(level-1) + rand(-0.1,0.25);
+    zombies.push({ x,y, r:11, hp:40+level*6, spd:speed, wob:rand(0,TWO_PI) });
+    spawnLeft--; if(spawnLeft<=0) break;
+  }
+}
+
+function update(dt){
+  // movement (joystick/keyboard)
+  let mx = input.d - input.a, my = input.s - input.w;
+  if(mx||my){
+    const len = Math.hypot(mx,my)||1; mx/=len; my/=len;
+    player.x = clamp(player.x + mx*PLAYER_SPEED*dt, 12, W-12);
+    player.y = clamp(player.y + my*PLAYER_SPEED*dt, 12, H-12);
+  }
+
+  // reload countdown
+  if(reloading>0){ reloading = Math.max(0, reloading - dt); if(reloading===0) finishReload(); }
+
+  // shooting
+  shootCooldown = Math.max(0, shootCooldown - dt);
+  if(input.shoot) shoot();
+
+  // bullets
+  for(let i=bullets.length-1;i>=0;i--){
+    const b = bullets[i];
+    b.x += b.vx * BULLET_SPEED;
+    b.y += b.vy * BULLET_SPEED;
+    b.life -= dt;
+    if(b.life<=0 || b.x<0 || b.x>W || b.y<0 || b.y>H){ bullets.splice(i,1); continue; }
+  }
+
+  // zombies
+  for(let i=zombies.length-1;i>=0;i--){
+    const z = zombies[i];
+    z.wob += 0.04*dt;
+    const ang = Math.atan2(player.y - z.y, player.x - z.x) + Math.sin(z.wob)*0.14;
+    z.x += Math.cos(ang) * z.spd * dt;
+    z.y += Math.sin(ang) * z.spd * dt;
+
+    // hit player
+    if(dist2(z.x,z.y, player.x,player.y) < (z.r+player.r)*(z.r+player.r)){
+      if(player.invul<=0){
+        player.hp -= ZOMB_DMG; player.invul = 50; hurtFlash = 12;
+        if(player.hp<=0){ player.hp=0; gameOver(); }
+        updateUI();
+      }
+    }
+
+    // hit by bullets
+    for(let j=bullets.length-1;j>=0;j--){
+      const b = bullets[j];
+      if(dist2(z.x,z.y,b.x,b.y) < (z.r+3)*(z.r+3)){
+        bullets.splice(j,1);
+        z.hp -= b.dmg;
+        score += 3;
+        if(z.hp<=0){
+          // drop
+          if(Math.random()<DROP_AMMO_CHANCE) drops.push({ type:'ammo', x:z.x, y:z.y, r:6, life:360 });
+          else if(Math.random()<DROP_MEDKIT_CHANCE) drops.push({ type:'med', x:z.x, y:z.y, r:6, life:360 });
+          zombies.splice(i,1);
+          score += 10;
+        }
+        break;
+      }
+    }
+  }
+
+  // spawn while quota remains
+  if(spawnLeft>0 && zombies.length < Math.min(8, 4+level)){
+    spawnWave(Math.min(3, spawnLeft));
+  }
+
+  // collect drops
+  for(let i=drops.length-1;i>=0;i--){
+    const d = drops[i]; d.life -= dt;
+    if(d.life<=0){ drops.splice(i,1); continue; }
+    if(dist2(d.x,d.y,player.x,player.y) < (d.r+player.r)*(d.r+player.r)){
+      if(d.type==='ammo'){
+        reserve += AMMO_PACK;
+      } else {
+        player.hp = Math.min(100, player.hp + MEDKIT_HP);
+      }
+      score += 2;
+      drops.splice(i,1);
+      updateUI();
+    }
+  }
+
+  // invuln decay
+  player.invul = Math.max(0, player.invul - dt);
+  hurtFlash = Math.max(0, hurtFlash - dt);
+
+  // next level?
+  if(spawnLeft<=0 && zombies.length===0 && running){
+    nextLevel();
+  }
+}
+
+function draw(){
+  // background checker
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle='#08111e'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#0b1628';
+  for(let y=0;y<H;y+=16){ for(let x=0;x<W;x+=16){ if(((x+y)>>4)&1) ctx.fillRect(x,y,16,16); } }
+
+  // drops
+  for(const d of drops){
+    if(d.type==='ammo'){ ctx.fillStyle='#2dd4bf'; } else { ctx.fillStyle='#34d399'; }
+    const s = 10; ctx.fillRect((d.x-s/2)|0, (d.y-s/2)|0, s,s);
+  }
+
+  // bullets
+  ctx.fillStyle='#ffd166';
+  for(const b of bullets){
+    ctx.fillRect((b.x-2)|0, (b.y-2)|0, 4, 4);
+  }
+
+  // zombies
+  for(const z of zombies){
+    ctx.fillStyle = '#fb7185';
+    const s = 22; ctx.fillRect((z.x - s/2)|0, (z.y - s/2)|0, s, s);
+    // eyes
+    ctx.fillStyle='#0b1220';
+    ctx.fillRect((z.x-6)|0, (z.y-5)|0, 4,4);
+    ctx.fillRect((z.x+2)|0, (z.y-5)|0, 4,4);
+  }
+
+  // player
+  const s = 22;
+  if(hurtFlash>0){ ctx.fillStyle='rgba(251,113,133,0.22)'; ctx.fillRect(0,0,W,H); }
+  ctx.fillStyle = player.invul>0 ? '#93c5fd' : '#38bdf8';
+  ctx.fillRect((player.x - s/2)|0, (player.y - s/2)|0, s, s);
+
+  // gun barrel indicator
+  ctx.strokeStyle='#e6eef6'; ctx.lineWidth=3;
+  ctx.beginPath();
+  ctx.moveTo(player.x|0, player.y|0);
+  ctx.lineTo((player.x + aimVec.x*18)|0, (player.y + aimVec.y*18)|0);
+  ctx.stroke();
+
+  // crosshair (arah aimVec)
+  ctx.strokeStyle='rgba(230,238,246,0.5)'; ctx.lineWidth=1;
+  const cx = player.x + aimVec.x*36, cy = player.y + aimVec.y*36;
+  ctx.beginPath(); ctx.arc(cx, cy, 8, 0, TWO_PI); ctx.stroke();
+}
+
+function updateUI(){
+  ui.hp.textContent = Math.max(0, Math.round(player.hp));
+  ui.left.textContent = zombies.length + spawnLeft;
+  ui.lvl.textContent = level;
+  ui.score.textContent = score;
+  ui.hiscore.textContent = hiscore;
+  const w = weapons[curW];
+  ui.wname.textContent = w.name;
+  ui.ammo.textContent = `${mag}/${reserve}`;
+}
+
+function shoot(){
+  if(!running) return;
+  if(reloading>0) return;
+  const w = weapons[curW];
+  if(shootCooldown>0) return;
+  if(mag<=0){ doReload(); return; }
+
+  // fire pellets
+  for(let k=0;k<w.pellets;k++){
+    const spread = (rand(-w.spread, w.spread))*DEG2RAD;
+    const ca = Math.cos(spread), sa = Math.sin(spread);
+    const vx = aimVec.x*ca - aimVec.y*sa;
+    const vy = aimVec.x*sa + aimVec.y*ca;
+    bullets.push({ x:player.x + vx*16, y:player.y + vy*16, vx, vy, dmg:w.dmg, life:100 });
+  }
+  mag = Math.max(0, mag-1);
+  shootCooldown = w.rof;
+  updateUI();
+}
+
+function melee(){ // pisau unlimited: cone di depan
+  if(!running) return;
+  const range = 38 + 6*level;
+  const dmg = 35;
+  for(let i=zombies.length-1;i>=0;i--){
+    const z = zombies[i];
+    const dx = z.x - player.x, dy = z.y - player.y;
+    const L = Math.hypot(dx,dy); if(L>range) continue;
+    const dot = (dx/L)*aimVec.x + (dy/L)*aimVec.y; // cos theta
+    if(dot > 0.6){ // di depan
+      z.hp -= dmg; score += 2;
+      if(z.hp<=0){
+        if(Math.random()<DROP_AMMO_CHANCE) drops.push({ type:'ammo', x:z.x, y:z.y, r:6, life:360 });
+        else if(Math.random()<DROP_MEDKIT_CHANCE) drops.push({ type:'med', x:z.x, y:z.y, r:6, life:360 });
+        zombies.splice(i,1); score += 10;
+      }
+    }
+  }
+  updateUI();
+}
+
+function doReload(){
+  if(reloading>0) return;
+  const w = weapons[curW];
+  if(mag>=w.mag || reserve<=0) return;
+  reloading = w.reload;
+}
+function finishReload(){
+  const w = weapons[curW];
+  const need = w.mag - mag;
+  const take = Math.min(need, reserve);
+  mag += take; reserve -= take;
+  updateUI();
+}
+
+function nextLevel(){
+  if(level>=5){ win(); return; }
+  level++;
+  player.x=W/2; player.y=H/2; player.invul=60; reserve += 14;
+  spawnLeft = LEVELS[level-1];
+  spawnWave(Math.min(6, spawnLeft));
+  updateUI();
+}
+
+function win(){
+  running=false;
+  if(score>hiscore){ hiscore=score; localStorage.setItem(HS_KEY, String(hiscore)); }
+  banner(`Selesai! Skor ${score}`);
+}
+function gameOver(){
+  running=false;
+  if(score>hiscore){ hiscore=score; localStorage.setItem(HS_KEY, String(hiscore)); }
+  banner(`Game Over — Skor ${score}`);
+}
+function banner(text){
+  // overlay sekali (frame ini saja)
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#e6eef6'; ctx.textAlign='center';
+  ctx.font='bold 42px system-ui,Segoe UI,Roboto';
+  ctx.fillText(text, W/2, H/2);
+  ctx.restore();
+}
+
+let acc=0, lastTs=0;
+function loop(ts){
+  if(!running){ draw(); return; }
+  const dt = Math.min(33, ts - last);
+  last = ts;
+  // normalize dt to 60fps steps
+  const step = 16.66;
+  acc += dt;
+  while(acc>=step){
+    // per-step logic
+    if(shootCooldown>0) shootCooldown = Math.max(0, shootCooldown-1);
+    update(1);
+    acc -= step;
+  }
+  draw();
+  updateUI();
+  requestAnimationFrame(loop);
+}
+
+// start
+setup(true);
+</script>
+</body>
+</html>
